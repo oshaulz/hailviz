@@ -1,0 +1,261 @@
+:root {
+  --bg: #ffffff;
+  --ink: #0f0f0f;
+  --text: #2c2a29;
+  --mute: #6b6866;
+  --faint: #a3a09d;
+  --tile: #f3f2f1;
+  --chip: #eae8e6;
+  --chip-hover: #dedbd8;
+  --line: #e4e1de;
+  --accent: #2a62cc;
+  --accent-dark: #123578;
+  --red: #d0213c;
+  --gold: #f5b50f;
+  --teal: #169c8f;
+  --f-display: 'Hedvig Letters Serif', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --f-ui: 'Radio Canada', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --nav-h: 56px;
+  --bar-h: 52px;
+  --gap: 8px;
+  --gutter: clamp(18px, 4vw, 56px);
+  /* One side margin for every block on the page (header, hero, filter bar, tiles, sections, footer):
+     the gutter, or more once the window is wider than the page column. */
+  --page-w: 1440px;
+  --inset: max(var(--gutter), calc((100% - var(--page-w)) / 2));
+  --r-tile: 16px;
+  --r-screen: 10px;
+  --shadow-screen: 0 1px 1px rgba(0, 0, 0, 0.04), 0 4px 6px rgba(0, 0, 0, 0.05), 0 28px 44px -26px rgba(0, 0, 0, 0.42);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-ui);
+  font-size: 16px;
+  font-weight: 450;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+body {
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--ink);
+  color: #fff;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+p {
+  margin: 0 0 0.8em;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 400;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* --- Shared pieces ------------------------------------------------------------------------------ */
+
+/* pill buttons and links */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  /* colours change at once: a button that flips between light and dark (Read more, Close) would
+     otherwise pass through a moment where its label matches its fill */
+  transition: transform 0.15s var(--ease-out);
+}
+.btn:hover {
+  background: var(--chip-hover);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn.dark {
+  background: var(--ink);
+  color: #fff;
+}
+.btn.dark:hover {
+  background: #33312f;
+}
+.btn.big {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 16px;
+}
+.btn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* a small status pill, as on a tile's corner */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* a tool or language */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* a small label laid over a screen */
+.note {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.05),
+    0 1px 3px rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--mute);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.note b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.note.tl {
+  top: 12px;
+  left: 12px;
+}
+.note.tr {
+  top: 12px;
+  right: 12px;
+}
+.note.bl {
+  bottom: 12px;
+  left: 12px;
+}
+.note.br {
+  bottom: 12px;
+  right: 12px;
+}
+.note .ramp {
+  width: 64px;
+  height: 6px;
+  border-radius: 3px;
+}
+@media (max-width: 560px) {
+  .note.tl span,
+  .note.tr span {
+    display: none;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
