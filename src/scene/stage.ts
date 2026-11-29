@@ -1,5 +1,5 @@
-// The picture: a storm drawn as its own airflow over a pale city, one hailstone and its path through
-// it, and a street for it to land on. three.js; white, opaque canvas, as on the portfolio.
+// The picture: a storm at dusk drawn as its own airflow, lit from underneath by the low evening sun,
+// over Calgary; one hailstone and its path through it, and a street for it to land on. three.js.
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -18,18 +18,20 @@ export interface Frame {
   chapter: Chapter;
   impactT: number; // real seconds since the stone landed
   still: boolean; // reduced motion
+  shift: number; // css px to move the picture right, so the subject sits clear of the words
 }
 
-// vertical velocity: blue sinking, red rising, a warm grey where the air is level (so it shows on white)
+// vertical velocity: sinking air cold blue, rising air glowing hotter the faster it goes, level air a
+// dim slate that sinks back into the storm
 const RAMP: [number, string][] = [
-  [0, '#1f5fa8'],
-  [0.2, '#3f8ec4'],
-  [0.38, '#9cc9e0'],
-  [0.5, '#d9d3d0'],
-  [0.62, '#ee9a78'],
-  [0.76, '#d5553f'],
-  [0.9, '#b01c2c'],
-  [1, '#7a0a1c'],
+  [0, '#bfe6ff'],
+  [0.16, '#6fb6ec'],
+  [0.34, '#2f6d9c'],
+  [0.5, '#3a4a4f'],
+  [0.64, '#a8452f'],
+  [0.78, '#ec6a35'],
+  [0.9, '#ffa45a'],
+  [1, '#ffe7bd'],
 ];
 const rampStops = RAMP.map(([t, h]) => [t, new THREE.Color(h)] as const);
 const W_RANGE = 50; // m/s at either end of the ramp
@@ -43,62 +45,246 @@ function rampColor(w: number, out: THREE.Color): THREE.Color {
 }
 export const rampCss = `linear-gradient(to right, ${RAMP.map(([t, h]) => `${h} ${t * 100}%`).join(', ')})`;
 
-const WHITE = new THREE.Color('#ffffff');
+// the storm's palette
+export const SKY = {
+  zenith: '#0b1418',
+  mid: '#1a282b',
+  horizon: '#45534c', // the green-grey of a hail sky; fog fades everything to this
+  sun: '#f0a85a', // the low sun in the west, under the anvil
+};
+const HAZE = new THREE.Color('#1e2b2e'); // what faint streamlines fade toward
+const SUN_DIR = new THREE.Vector3(-1, 0.09, -0.35).normalize(); // west and a little north, low
 const M = 0.001; // one metre, in km
 const STORM_TARGET = new THREE.Vector3(-1.6, 4.9, 0);
-const GROUND_TARGET = new THREE.Vector3(SITE.x - 1.2 * M, 1.3 * M, SITE.z - 1.2 * M);
-const GROUND_DIST = 24 * M; // with the tilt below, this looks down from above the roofs across the street
+const GROUND_TARGET = new THREE.Vector3(SITE.x - 0.6 * M, 1.3 * M, SITE.z + 0.2 * M);
+const GROUND_DIST = 30 * M; // with the tilt below, this looks down from above the roofs across the street
 const FOV = 32;
 const STORM_EL = 0.15; // radians above the horizon, enough to read the map under the storm
 export const LABEL_X = -7.2; // where the temperature lines start, and their labels sit
 
 export function createStage(canvas: HTMLCanvasElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setClearColor(0xffffff, 1);
+  renderer.setClearColor(SKY.horizon, 1);
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xffffff, 20, 80);
+  scene.fog = new THREE.Fog(SKY.horizon, 20, 80);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 200);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d6d2, 1.5));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-  sun.position.set(-0.5, 1, 0.7);
+  // storm light: a dim, cool sky above and a low warm sun from the west, under the anvil
+  scene.add(new THREE.HemisphereLight('#a7babd', '#2c322e', 1.7));
+  const sun = new THREE.DirectionalLight('#ffc58a', 2.5);
+  sun.position.copy(SUN_DIR);
   scene.add(sun);
+
+  // --- the sky: a dome that follows the camera ------------------------------------------------------
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uZenith: { value: new THREE.Color(SKY.zenith) },
+      uMid: { value: new THREE.Color(SKY.mid) },
+      uHorizon: { value: new THREE.Color(SKY.horizon) },
+      uSun: { value: new THREE.Color(SKY.sun) },
+      uSunDir: { value: SUN_DIR },
+      uFlash: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uZenith, uMid, uHorizon, uSun, uSunDir; uniform float uFlash;
+      varying vec3 vDir;
+      void main() {
+        float e = vDir.y;
+        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.07, e));
+        c = mix(c, uZenith, smoothstep(0.05, 0.32, e));
+        // the low sun's glow: a thin band just above the horizon, brightest toward the sun, nothing at the
+        // horizon itself so the fogged ground meets the sky cleanly
+        float toward = max(0.0, dot(normalize(vec3(vDir.x, 0.0, vDir.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))));
+        float band = smoothstep(0.0, 0.01, e) * exp(-e / 0.03);
+        c = mix(c, uSun, band * (0.04 + 0.6 * pow(toward, 4.0)));
+        c += vec3(0.45, 0.5, 0.65) * uFlash * 0.05 * smoothstep(-0.05, 0.3, e);
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), skyMat);
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  scene.add(sky);
 
   let width = 1;
   let height = 1;
   let dpr = 1;
   const rnd = seeded(7);
   const tmpC = new THREE.Color();
+  const tmpC2 = new THREE.Color();
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const v3 = new THREE.Vector3();
   const s3 = new THREE.Vector3();
 
   // --- ground and city -----------------------------------------------------------------------------
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 64), new THREE.MeshBasicMaterial({ color: '#eef0e9' }));
+  // The prairie round Calgary as it looks from the air in early August: the Dominion Land Survey grid of
+  // mile-square sections split into quarters, each a field of its own crop, gravel section roads along
+  // the grid, shelterbelts of trees; the city itself where the city's buildings are (a density map baked
+  // from its data in loadCity). The low sun lights it from the west; the storm shades it to the east.
+  const URBAN_N = 1024;
+  const URBAN_R = 32.768; // km either side of the landing spot that the density map covers
+  // r: how built-up the neighbourhood is; g: whether it is inside the city at all (a much wider blur)
+  const urbanTex = new THREE.DataTexture(new Uint8Array(URBAN_N * URBAN_N * 2), URBAN_N, URBAN_N, THREE.RGFormat, THREE.UnsignedByteType);
+  urbanTex.magFilter = THREE.LinearFilter;
+  urbanTex.minFilter = THREE.LinearFilter;
+  urbanTex.needsUpdate = true;
+  const groundMat = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        uUrban: { value: null },
+        uSite: { value: new THREE.Vector2(SITE.x, SITE.z) },
+        uR: { value: URBAN_R },
+        uSun: { value: new THREE.Color('#ffc58a') },
+        uSky: { value: new THREE.Color('#7f9498') },
+      },
+    ]),
+    vertexShader: `
+      varying vec3 vWorld;
+      #include <fog_pars_vertex>
+      void main() {
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      uniform sampler2D uUrban; uniform vec2 uSite; uniform float uR; uniform vec3 uSun; uniform vec3 uSky;
+      varying vec3 vWorld;
+      #include <fog_pars_fragment>
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+      // a line of half-width w at distance d, antialiased
+      float line(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-5; return 1.0 - smoothstep(w - aa, w + aa, d); }
+      vec3 crop(float r) {
+        if (r < 0.16) return vec3(0.83, 0.70, 0.20);   // canola, the last of its flower
+        if (r < 0.26) return vec3(0.55, 0.60, 0.27);   // canola gone to pod
+        if (r < 0.50) return vec3(0.74, 0.63, 0.38);   // wheat, ripening
+        if (r < 0.64) return vec3(0.62, 0.62, 0.35);   // barley
+        if (r < 0.76) return vec3(0.44, 0.52, 0.28);   // pasture
+        if (r < 0.86) return vec3(0.58, 0.55, 0.37);   // hay, cut and baled
+        return vec3(0.46, 0.38, 0.27);                 // summer fallow
+      }
+      void main() {
+        vec2 p = vWorld.xz; // km; x east, z south
+        const float Q = 0.8047; // a quarter section: half a mile
+        vec2 cell = floor(p / Q);
+        vec2 f = fract(p / Q);
+        float r = h21(cell);
+        float r2 = h21(cell + 17.3);
+        // some quarters are farmed as two halves
+        float halves = r2 < 0.35 ? step(0.5, r2 < 0.17 ? f.x : f.y) : 0.0;
+        vec3 c = crop(fract(r + halves * 0.37));
+        // rows of seeding or swaths, running with the field
+        float along = (fract(r2 * 7.0) < 0.5 ? p.x : p.y) / 0.009;
+        float rows = 0.5 + 0.5 * sin(along * 6.2831);
+        rows = mix(rows, 0.5, clamp(fwidth(along) * 1.4, 0.0, 1.0));
+        c *= 0.92 + 0.12 * rows;
+        // soil and moisture showing through, low spots darker
+        c *= 0.7 + 0.45 * fbm(p * 2.4 + r * 11.0);
+        c = mix(vec3(dot(c, vec3(0.33))), c, 0.82) * 0.86; // the storm light takes the edge off the colour
+        c = mix(c, c * vec3(0.86, 0.9, 0.78), smoothstep(0.55, 0.75, fbm(p * 0.35)));
+        // field edges, a little darker
+        float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * Q;
+        c *= 0.9 + 0.1 * smoothstep(0.0, 0.012, edge);
+        // shelterbelts and farmyards
+        vec3 trees = vec3(0.20, 0.27, 0.15) * (0.8 + 0.4 * vnoise(p * 300.0));
+        float belt = step(0.72, h21(cell + 3.1)) * line(abs((1.0 - f.y) * Q - 0.02), 0.011);
+        belt += step(0.8, h21(cell + 5.7)) * line(abs(f.x * Q - 0.025), 0.01) * step(f.y, 0.45);
+        float yard = step(0.86, h21(cell + 9.2)) * (1.0 - smoothstep(0.05, 0.07, length((f - vec2(0.08, 0.1)) * Q)));
+        c = mix(c, trees, clamp(belt + yard * (0.6 + 0.4 * vnoise(p * 200.0)), 0.0, 1.0));
+        // gravel section roads every mile, and the half-mile ones on some lines
+        vec2 sec = abs(fract(p / (2.0 * Q) + 0.5) - 0.5) * 2.0 * Q;
+        vec2 qtr = abs(fract(p / Q + 0.5) - 0.5) * Q;
+        float road = max(line(min(sec.x, sec.y), 0.006), 0.5 * step(0.6, h21(floor(p / (2.0 * Q)))) * line(min(qtr.x, qtr.y), 0.004));
+        c = mix(c, vec3(0.62, 0.58, 0.5), road);
+
+        // the city: lawns, trees and roofs where the buildings are
+        vec2 uv = (p - uSite) / (2.0 * uR) + 0.5;
+        vec2 um = texture2D(uUrban, uv).rg;
+        float u = um.r;
+        float inside = smoothstep(0.12, 0.3, um.g); // within the city's built-up area, however sparse
+        float city = max(smoothstep(0.04, 0.22, u), inside);
+        // August lawns, a little tired; street trees and older neighbourhoods' canopy; dark streets between
+        float n1 = fbm(p * 22.0 + 1.7);
+        vec3 town = mix(vec3(0.46, 0.49, 0.31), vec3(0.38, 0.44, 0.25), n1);
+        float canopy = smoothstep(0.48, 0.72, fbm(p * 14.0 + 5.0) + 0.25 * (1.0 - smoothstep(0.2, 0.7, u)));
+        town = mix(town, vec3(0.16, 0.23, 0.13) * (0.8 + 0.4 * vnoise(p * 160.0)), canopy * 0.75);
+        float paved = smoothstep(0.35, 0.9, u) * (0.35 + 0.3 * vnoise(p * 70.0));
+        town = mix(town, vec3(0.36, 0.36, 0.34), paved); // streets, driveways and lots where it is densest
+        // inside the city, the gaps between neighbourhoods: parks and grass, and the paved yards of
+        // industrial land and the airport
+        vec3 park = vec3(0.36, 0.43, 0.24) * (0.85 + 0.3 * fbm(p * 6.0));
+        park = mix(park, vec3(0.38, 0.38, 0.35) * (0.85 + 0.3 * vnoise(p * 40.0)), smoothstep(0.45, 0.65, fbm(p * 3.0 + 9.0)));
+        town = mix(park, town, smoothstep(0.08, 0.3, u));
+        c = mix(c, town, city);
+
+        c = pow(c, vec3(2.2)); // to linear
+        // light: the low sun from the west, and the storm's long shadow thrown east and a little south
+        float shade = smoothstep(-4.0, 0.5, p.x) * (1.0 - smoothstep(4.5 + 0.22 * max(p.x, 0.0), 9.0 + 0.3 * max(p.x, 0.0), abs(p.y - 0.35 * p.x)));
+        float sunlit = 1.0 - 0.85 * shade;
+        vec3 light = uSky * 0.3 + uSun * 0.8 * sunlit;
+        gl_FragColor = vec4(c * light, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    fog: true,
+  });
+  groundMat.uniforms.uUrban.value = urbanTex;
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 96), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.0005 * M;
   scene.add(ground);
-  // --- the cloud: soft grey discs ----------------------------------------------------------------------
+  // --- the cloud: soft billows, cool in shadow and warm where the low sun reaches them ---------------------
   const cloudMat = new THREE.ShaderMaterial({
-    uniforms: { uScale: { value: 1 }, uFade: { value: 1 } },
+    uniforms: { uScale: { value: 1 }, uFade: { value: 1 }, uFlash: { value: 0 }, uFlashAt: { value: new THREE.Vector3() } },
     vertexShader: `
-      attribute float size; attribute float shade;
-      uniform float uScale; varying float vShade;
+      attribute float size; attribute float shade; attribute float warm; attribute float seed;
+      uniform float uScale; uniform float uFlash; uniform vec3 uFlashAt;
+      varying float vShade; varying float vWarm; varying float vSeed; varying float vFlash;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = min(700.0, size * uScale / -mv.z);
-        vShade = shade;
+        gl_PointSize = min(760.0, size * uScale / -mv.z);
+        vShade = shade; vWarm = warm; vSeed = seed;
+        vFlash = uFlash * exp(-pow(distance(position, uFlashAt) / 2.6, 2.0));
       }`,
     fragmentShader: `
-      uniform float uFade; varying float vShade;
+      uniform float uFade; varying float vShade; varying float vWarm; varying float vSeed; varying float vFlash;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
       void main() {
         vec2 p = gl_PointCoord - 0.5;
-        float d = length(p) * 2.0;
-        float a = smoothstep(1.0, 0.25, d);
-        // each billow is lit from above and shaded underneath
-        float lit = clamp(vShade + (0.15 - p.y) * 0.9, 0.0, 1.0);
-        gl_FragColor = vec4(mix(vec3(0.5, 0.53, 0.59), vec3(0.97, 0.97, 0.98), lit), a * 0.085 * uFade);
+        // a ragged edge, different for every billow
+        float n = noise(p * 5.0 + vSeed * 17.0) * 0.6 + noise(p * 11.0 - vSeed * 9.0) * 0.4;
+        float d = length(p) * 2.0 + (n - 0.5) * 0.55;
+        float a = smoothstep(1.0, 0.15, d);
+        // lit from above and shaded underneath; the sun catches the side that faces it
+        float lit = clamp(vShade + (0.12 - p.y) * 0.8 + (n - 0.5) * 0.25, 0.0, 1.0);
+        vec3 shadow = vec3(0.07, 0.11, 0.13);
+        vec3 top = vec3(0.56, 0.63, 0.66);
+        vec3 c = mix(shadow, top, lit);
+        c = mix(c, vec3(0.98, 0.62, 0.32), vWarm * (0.35 + 0.65 * lit));
+        c += vec3(0.75, 0.8, 1.0) * vFlash * (0.6 + 0.4 * n);
+        gl_FragColor = vec4(c, a * 0.13 * uFade);
       }`,
     transparent: true,
     depthTest: false,
@@ -108,10 +294,21 @@ export function createStage(canvas: HTMLCanvasElement) {
     const pos: number[] = [];
     const size: number[] = [];
     const shade: number[] = [];
+    const warm: number[] = [];
+    const seed: number[] = [];
+    // how much of the low western sun reaches a billow: the west face of the tower, and the underside of
+    // the anvil, which the sun lights from below
+    const sunOn = (x: number, y: number, z: number) => {
+      const west = Math.max(0, Math.min(1, (coreX(y) + 0.6 - x) / 3.2)) * Math.max(0, 1 - Math.max(0, -z) / 4);
+      const under = y > CLOUD_TOP - 2.6 ? Math.max(0, Math.min(1, (CLOUD_TOP - 0.9 - y) / 1.2)) * Math.max(0, 1 - Math.abs(x - 2) / 16) : 0;
+      return Math.min(1, west * 0.85 + under * 0.9) * (0.35 + 0.65 * Math.min(1, y / 7));
+    };
     const add = (x: number, y: number, z: number, s: number, sh: number) => {
       pos.push(x, y, z);
       size.push(s);
       shade.push(sh);
+      warm.push(sunOn(x, y, z) * (0.55 + 0.45 * rnd()));
+      seed.push(rnd());
     };
     const g = () => (rnd() + rnd() + rnd()) / 1.5 - 1; // roughly bell-shaped, -1…1
     // the tower: billows stacked round the updraft, wider with height
@@ -136,6 +333,8 @@ export function createStage(canvas: HTMLCanvasElement) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('size', new THREE.Float32BufferAttribute(size, 1));
     geo.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1));
+    geo.setAttribute('warm', new THREE.Float32BufferAttribute(warm, 1));
+    geo.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
     const cloud = new THREE.Points(geo, cloudMat);
     cloud.frustumCulled = false;
     cloud.renderOrder = -2;
@@ -144,19 +343,22 @@ export function createStage(canvas: HTMLCanvasElement) {
 
   // --- temperature levels ------------------------------------------------------------------------------
   const levels = [0, -20, -40].map((c) => ({ c, y: levelOfTemp(c) }));
+  const levelMat = new THREE.LineDashedMaterial({ color: '#8fa6ad', dashSize: 0.22, gapSize: 0.2, fog: false, transparent: true, opacity: 0.4, depthWrite: false });
+  let levelLines: THREE.LineSegments;
   {
     const pts: number[] = [];
     for (const l of levels) pts.push(LABEL_X, l.y, 0, 19, l.y, 0);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const lines = new THREE.LineSegments(geo, new THREE.LineDashedMaterial({ color: '#a3a09d', dashSize: 0.22, gapSize: 0.2, fog: false }));
+    const lines = new THREE.LineSegments(geo, levelMat);
     lines.computeLineDistances();
     lines.renderOrder = -1;
     scene.add(lines);
+    levelLines = lines;
   }
 
   // --- the airflow: streamlines, and glints that run along them ------------------------------------------
-  const lineMat = new LineMaterial({ vertexColors: true, linewidth: 1.5, fog: true });
+  const lineMat = new LineMaterial({ vertexColors: true, linewidth: 1.5, fog: true, transparent: true });
   let streams: LineSegments2 | null = null;
   let wDrawn = -1;
   function buildStreams(wPeak: number) {
@@ -197,7 +399,7 @@ export function createStage(canvas: HTMLCanvasElement) {
         y += (g[1] / sg) * H;
         z += (g[2] / sg) * H;
         if (y < 0.04 || y > CLOUD_TOP + 0.5 || x > 19 || x < -13 || Math.abs(z) > 11) break;
-        rampColor(g[1], tmpC).lerp(WHITE, fade * (1 - Math.min(1, Math.abs(g[1]) / 25)));
+        rampColor(g[1], tmpC).lerp(HAZE, fade * (1 - Math.min(1, Math.abs(g[1]) / 25)));
         pos.push(px, py, pz, x, y, z);
         col.push(tmpC.r, tmpC.g, tmpC.b, tmpC.r, tmpC.g, tmpC.b);
         px = x;
@@ -210,6 +412,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     geo.setColors(col);
     streams = new LineSegments2(geo, lineMat);
     streams.frustumCulled = false;
+    streams.renderOrder = -3; // under the cloud, which veils them
     scene.add(streams);
     wDrawn = wPeak;
   }
@@ -240,9 +443,12 @@ export function createStage(canvas: HTMLCanvasElement) {
       uniform float uFade; varying vec3 vCol;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        gl_FragColor = vec4(vCol, smoothstep(1.0, 0.45, d) * uFade);
+        float core = smoothstep(0.5, 0.0, d);
+        gl_FragColor = vec4(vCol * (0.55 + 0.9 * core), smoothstep(1.0, 0.2, d) * uFade);
+        #include <colorspace_fragment>
       }`,
     transparent: true,
+    blending: THREE.AdditiveBlending,
     depthTest: false,
     depthWrite: false,
   });
@@ -280,13 +486,35 @@ export function createStage(canvas: HTMLCanvasElement) {
     }
     stoneGeo.computeVertexNormals();
   }
-  const stoneMesh = new THREE.Mesh(stoneGeo, new THREE.MeshStandardMaterial({ color: '#e6f0fa', roughness: 0.35, metalness: 0, fog: false }));
-  const stoneRim = new THREE.Mesh(stoneGeo, new THREE.MeshBasicMaterial({ color: '#0f0f0f', side: THREE.BackSide, fog: false }));
+  const stoneMesh = new THREE.Mesh(
+    stoneGeo,
+    new THREE.MeshStandardMaterial({ color: '#dcecf6', emissive: '#4d6878', roughness: 0.3, metalness: 0, fog: false }),
+  );
+  const stoneRim = new THREE.Mesh(stoneGeo, new THREE.MeshBasicMaterial({ color: '#0b1418', side: THREE.BackSide, fog: false }));
   stoneRim.scale.setScalar(1.16);
   const stoneObj = new THREE.Group();
   stoneObj.add(stoneRim, stoneMesh);
   stoneObj.renderOrder = 5;
   scene.add(stoneObj);
+  // a soft glow round the stone, so it reads in the storm
+  const halo = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.18, 'rgba(220,240,255,0.45)');
+    grad.addColorStop(0.5, 'rgba(160,205,240,0.1)');
+    grad.addColorStop(1, 'rgba(160,205,240,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, fog: false }));
+    sp.renderOrder = 6;
+    scene.add(sp);
+    return sp;
+  })();
 
   const TRAIL_MAX = 6000;
   const trailGeo = new LineSegmentsGeometry();
@@ -295,7 +523,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   const trailPos = (trailGeo.attributes.instanceStart as THREE.InterleavedBufferAttribute).data;
   const trailCol = (trailGeo.attributes.instanceColorStart as THREE.InterleavedBufferAttribute).data;
   trailGeo.instanceCount = 0;
-  const trailMat = new LineMaterial({ vertexColors: true, linewidth: 3, fog: false, depthTest: false });
+  const trailMat = new LineMaterial({ vertexColors: true, linewidth: 2.6, fog: false, depthTest: false, transparent: true });
   const trail = new LineSegments2(trailGeo, trailMat);
   trail.frustumCulled = false;
   trail.renderOrder = 4;
@@ -314,7 +542,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       trailT = s.t;
       return;
     }
-    if (s.t - trailT < 2.5 || trailN >= TRAIL_MAX) return;
+    if (s.t - trailT < 2.5 || trailN >= TRAIL_MAX || s.y < CLOUD_BASE - 0.4) return;
     const a = trailPos.array as Float32Array;
     const c = trailCol.array as Float32Array;
     const j = trailN * 6;
@@ -324,7 +552,9 @@ export function createStage(canvas: HTMLCanvasElement) {
     a[j + 3] = s.x;
     a[j + 4] = s.y;
     a[j + 5] = s.z;
-    rampColor(s.vy * 2.2, tmpC);
+    // the path is drawn in ice: bright on the way up, cooler on the way down
+    if (s.phase === 'falling') tmpC.set('#4f7895');
+    else tmpC.set(s.vy >= 0 ? '#f4fbff' : '#8fc7ee').lerp(rampColor(s.vy * 2.2, tmpC2), 0.35);
     for (let k = 0; k < 6; k += 3) {
       c[j + k] = tmpC.r;
       c[j + k + 1] = tmpC.g;
@@ -366,16 +596,16 @@ export function createStage(canvas: HTMLCanvasElement) {
     return g;
   };
   {
-    addBox(street, 7.6, 0.06, 4.6, -8.5, 0.05, -2.3, lam('#cbb89a')); // the garden bed
+    addBox(street, 7.6, 0.06, 4.6, -8.5, 0.05, -2.3, lam('#5b4532')); // the garden bed
     // the lot: grass, a path to the door, two trees (added; the city's data has buildings, not gardens)
-    addBox(street, 27, 0.03, 13.6, -2.6, 0.015, -6.8, lam('#dbe5cb'));
-    addBox(street, 1.2, 0.035, 3.2, 1, 0.02, -1.55, lam('#d9d6d2'));
+    addBox(street, 27, 0.03, 13.6, -2.6, 0.015, -6.8, lam('#4d6a40'));
+    addBox(street, 1.2, 0.035, 3.2, 1, 0.02, -1.55, lam('#9a958c'));
     for (const [x, z, sz] of [
       [-10.5, -9.5, 2.4],
       [8.6, -1.6, 1.7],
     ]) {
-      addBox(street, 0.32, 2.6, 0.32, x, 1.3, z, lam('#8a7460'));
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(sz, 1), lam('#7fae63'));
+      addBox(street, 0.32, 2.6, 0.32, x, 1.3, z, lam('#5a4636'));
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(sz, 1), new THREE.MeshLambertMaterial({ color: '#4f7a3d', flatShading: true }));
       crown.position.set(x, 2.4 + sz * 0.8, z);
       crown.scale.y = 1.15;
       street.add(crown);
@@ -385,6 +615,34 @@ export function createStage(canvas: HTMLCanvasElement) {
   // --- Calgary: the city's own building footprints, heights, streets and rivers (scripts/build-calgary.ts) ---
   // Everything is in metres east and north of the landing spot; north is -z.
   let cityDots: THREE.Points | null = null;
+  // every building the city has as a point: a roof drawn at its true size; when that is under a pixel,
+  // a pixel faded by how much of it the roof really covers, so lawns and trees show between the houses
+  const roofMat = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uPx: { value: 1 } }]),
+    vertexShader: `
+      attribute vec3 roof; attribute float span; uniform float uPx; varying vec3 vRoof; varying float vCover;
+      #include <fog_pars_vertex>
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        float s = span * uPx / max(1e-4, -mvPosition.z);
+        gl_PointSize = clamp(s, 1.0, 9.0);
+        vCover = min(1.0, (s * s) / (gl_PointSize * gl_PointSize));
+        vRoof = roof;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      varying vec3 vRoof; varying float vCover;
+      #include <fog_pars_fragment>
+      void main() {
+        gl_FragColor = vec4(vRoof, vCover * 0.95);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    fog: true,
+    transparent: true,
+    depthWrite: false,
+  });
   async function loadCity(base: string) {
     const meta = await (await fetch(`${base}calgary.json`)).json();
     const buf = await (await fetch(`${base}calgary.bin`)).arrayBuffer();
@@ -426,20 +684,80 @@ export function createStage(canvas: HTMLCanvasElement) {
       m.frustumCulled = false;
       return m;
     };
-    street.add(extrude(part('near'), ['#f8f6f3', '#efe9df', '#e6ebef', '#f1e9e4', '#e9eee4'], ['#8d8782', '#978c83', '#80858a', '#a09186', '#74797d']));
-    street.add(extrude(part('tall'), ['#e6e4e2', '#dfe2e6', '#e9e5df'], ['#d3d0cd']));
+    street.add(extrude(part('near'), ['#cfc6b6', '#c2b9a8', '#b6bcbe', '#cbbdb0', '#b9c0b0'], ['#3a3836', '#433d38', '#363a3d', '#4a4039', '#2f3335']));
+    street.add(extrude(part('tall'), ['#8f8c86', '#86847f', '#97938b'], ['#6b6862', '#76736c', '#5f5d59']));
 
     // every other building in the city, as a point
     const d = new Int16Array(buf, meta.dots[0], meta.dots[1]);
     const dp = new Float32Array((d.length / 2) * 3);
+    const dc = new Float32Array((d.length / 2) * 3);
+    const ds = new Float32Array(d.length / 2);
+    // roofs as they look from the air: mostly asphalt shingle in charcoal, grey and brown, some tan and red
+    const ROOFS = ['#3b3d40', '#46484b', '#55524d', '#5e554c', '#4c4540', '#6d6559', '#6a4b3f', '#7c7a74'].map((h) => new THREE.Color(h));
     for (let i = 0, j = 0; i < d.length; i += 2, j += 3) {
       dp[j] = d[i];
       dp[j + 1] = 3;
       dp[j + 2] = -d[i + 1];
+      const c = ROOFS[Math.floor(r() * ROOFS.length)];
+      dc[j] = c.r;
+      dc[j + 1] = c.g;
+      dc[j + 2] = c.b;
+      ds[j / 3] = 0.009 + r() * 0.007; // a house's roof, 9 to 16 m across (km)
+    }
+    {
+      // how built-up each 64 m of the city is, blurred into a soft map for the ground
+      const N = URBAN_N;
+      const grid = new Float32Array(N * N);
+      const k = N / (2 * URBAN_R * 1000);
+      for (let i = 0; i < d.length; i += 2) {
+        const gx = Math.floor((d[i] / 1000 + URBAN_R) * k * 1000);
+        const gz = Math.floor((-d[i + 1] / 1000 + URBAN_R) * k * 1000);
+        if (gx >= 0 && gx < N && gz >= 0 && gz < N) grid[gz * N + gx] += 1;
+      }
+      // buildings drawn as footprints count too
+      for (const name of ['near', 'tall']) {
+        const data = part(name);
+        for (let i = 0; i < data.length; ) {
+          const n = data[i];
+          const gx = Math.floor((data[i + 2] / 1000 + URBAN_R) * k * 1000);
+          const gz = Math.floor((-data[i + 3] / 1000 + URBAN_R) * k * 1000);
+          // tall buildings are mostly big ones: warehouses, malls, towers
+          if (gx >= 0 && gx < N && gz >= 0 && gz < N) grid[gz * N + gx] += name === 'tall' ? 6 : 1;
+          i += 2 + n * 2;
+        }
+      }
+      const tmp = new Float32Array(N * N);
+      const blur = (src: Float32Array, dst: Float32Array, R: number, dx: number, dy: number) => {
+        for (let y = 0; y < N; y++)
+          for (let x = 0; x < N; x++) {
+            let sum = 0;
+            for (let t = -R; t <= R; t++) {
+              const xx = x + t * dx;
+              const yy = y + t * dy;
+              if (xx >= 0 && xx < N && yy >= 0 && yy < N) sum += src[yy * N + xx];
+            }
+            dst[y * N + x] = sum / (2 * R + 1);
+          }
+      };
+      const wide = new Float32Array(N * N);
+      const tmp2 = new Float32Array(N * N);
+      for (let i = 0; i < N * N; i++) wide[i] = grid[i] > 0 ? 1 : 0;
+      blur(wide, tmp2, 9, 1, 0);
+      blur(tmp2, wide, 9, 0, 1);
+      blur(grid, tmp, 2, 1, 0);
+      blur(tmp, grid, 2, 0, 1);
+      const px = urbanTex.image.data as Uint8Array;
+      for (let i = 0; i < N * N; i++) {
+        px[i * 2] = Math.min(255, Math.round(grid[i] * 60));
+        px[i * 2 + 1] = Math.min(255, Math.round(wide[i] * 255));
+      }
+      urbanTex.needsUpdate = true;
     }
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
-    cityDots = new THREE.Points(dg, new THREE.PointsMaterial({ color: '#c9c5c1', size: 1.25 * dpr, sizeAttenuation: false, fog: true }));
+    dg.setAttribute('roof', new THREE.BufferAttribute(dc, 3));
+    dg.setAttribute('span', new THREE.BufferAttribute(ds, 1));
+    cityDots = new THREE.Points(dg, roofMat);
     cityDots.frustumCulled = false;
     street.add(cityDots);
 
@@ -448,7 +766,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       const data = part('majorRoads');
       const pos: number[] = [];
       const rgb: number[] = [];
-      const shade = ['', '#d5d1cd', '#bfbab5', '#a39e99'];
+      const shade = ['', '#5b5d58', '#6d6f69', '#86867f'];
       for (let i = 0; i < data.length; ) {
         const n = data[i];
         col.set(shade[data[i + 1]] ?? shade[1]);
@@ -492,7 +810,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#d2cfcc', side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#3f4241', side: THREE.DoubleSide }));
       m.frustumCulled = false;
       street.add(m);
     }
@@ -510,7 +828,8 @@ export function createStage(canvas: HTMLCanvasElement) {
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#c3d9ee', side: THREE.DoubleSide }));
+      // water under a storm sky: dark, holding a little of the cloud's light
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#3b4b4f', side: THREE.DoubleSide }));
       m.frustumCulled = false;
       street.add(m);
     }
@@ -523,24 +842,25 @@ export function createStage(canvas: HTMLCanvasElement) {
     const h = new THREE.Group();
     h.position.set(HOUSE.x, 0, HOUSE.z);
     street.add(h);
-    addBox(h, HOUSE.w, HOUSE.wall, HOUSE.d, 0, HOUSE.wall / 2, 0, lam('#f8f6f3'));
+    addBox(h, HOUSE.w, HOUSE.wall, HOUSE.d, 0, HOUSE.wall / 2, 0, lam('#d8cfbf'));
     const ew = HOUSE.w / 2 + 0.4;
     const ed = HOUSE.d / 2 + 0.45;
     const y0 = HOUSE.wall;
-    h.add(new THREE.Mesh(roofGeometry(HOUSE.w, HOUSE.d, HOUSE.wall, HOUSE.ridge), new THREE.MeshLambertMaterial({ color: '#7d7772', side: THREE.DoubleSide })));
+    h.add(new THREE.Mesh(roofGeometry(HOUSE.w, HOUSE.d, HOUSE.wall, HOUSE.ridge), new THREE.MeshLambertMaterial({ color: '#3b3937', side: THREE.DoubleSide })));
     const fz = HOUSE.d / 2 + 0.02;
-    addBox(h, 1, 2.1, 0.06, 0.2, 1.05, fz, lam('#2c2a29'));
-    for (const x of [-2.9, 2.9]) addBox(h, 1.6, 1.2, 0.06, x, 1.65, fz, lam('#bcd3e6'));
+    addBox(h, 1, 2.1, 0.06, 0.2, 1.05, fz, lam('#2a2421'));
+    // the lights are on: it is dark under the storm
+    for (const x of [-2.9, 2.9]) addBox(h, 1.6, 1.2, 0.06, x, 1.65, fz, new THREE.MeshBasicMaterial({ color: '#f6c676' }));
     // bruises on the slope that faces the street, shown once the hail is big enough
     const n = 90;
-    const marks = new THREE.InstancedMesh(new THREE.CircleGeometry(0.075, 10), new THREE.MeshBasicMaterial({ color: '#2c2a29' }), n);
+    const marks = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 10), new THREE.MeshBasicMaterial({ color: '#9a958b' }), n);
     const slope = new THREE.Vector3(0, ed, HOUSE.ridge).normalize(); // normal of the front slope
     q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), slope);
     const r = seeded(21);
     for (let i = 0; i < n; i++) {
       const t = 0.06 + r() * 0.88;
       v3.set((r() * 2 - 1) * (ew - 0.3), y0 + t * HOUSE.ridge, ed * (1 - t)).addScaledVector(slope, 0.015);
-      marks.setMatrixAt(i, m4.compose(v3, q, s3.setScalar(0.6 + r() * 0.9)));
+      marks.setMatrixAt(i, m4.compose(v3, q, s3.setScalar(0.07 + r() * 0.06)));
     }
     marks.count = 0;
     h.add(marks);
@@ -552,7 +872,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   street.add(car);
   const paint = lam('#d0213c');
   addBox(car, 4.4, 0.62, 1.8, 0, 0.63, 0, paint);
-  addBox(car, 2.3, 0.52, 1.62, -0.25, 1.2, 0, lam('#bcd3e6'));
+  addBox(car, 2.3, 0.52, 1.62, -0.25, 1.2, 0, new THREE.MeshStandardMaterial({ color: '#1c262c', roughness: 0.15, metalness: 0.3 }));
   addBox(car, 2.36, 0.07, 1.68, -0.25, 1.495, 0, paint);
   for (const x of [-1.4, 1.4])
     for (const z of [-0.86, 0.86]) {
@@ -563,14 +883,14 @@ export function createStage(canvas: HTMLCanvasElement) {
     }
   const carDents = (() => {
     const n = 70;
-    const dents = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 10), new THREE.MeshBasicMaterial({ color: '#8a1126' }), n);
+    const dents = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 12), new THREE.MeshBasicMaterial({ color: '#4a0813' }), n);
     const r = seeded(31);
     q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     for (let i = 0; i < n; i++) {
       const x = -2.1 + r() * 4.2;
       const onRoof = x > -1.4 && x < 0.9;
       v3.set(x, onRoof ? 1.535 : 0.945, (r() * 2 - 1) * (onRoof ? 0.74 : 0.82));
-      dents.setMatrixAt(i, m4.compose(v3, q, s3.setScalar(0.6 + r())));
+      dents.setMatrixAt(i, m4.compose(v3, q, s3.setScalar(0.06 + r() * 0.05)));
     }
     dents.count = 0;
     car.add(dents);
@@ -602,15 +922,15 @@ export function createStage(canvas: HTMLCanvasElement) {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#ffffff' }));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#e9f4f7' }));
     l.visible = false;
     car.add(l);
     return l;
   })();
   // a garden of canola
   const CROPS = 15 * 8;
-  const stems = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1, 0.05).translate(0, 0.5, 0), lam('#62a04c'), CROPS);
-  const blooms = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), lam('#f5b50f'), CROPS);
+  const stems = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1, 0.05).translate(0, 0.5, 0), lam('#5f9a46'), CROPS);
+  const blooms = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), lam('#f5c21f'), CROPS);
   const crop = Array.from({ length: CROPS }, (_, i) => {
     const r = seeded(51 + i);
     return {
@@ -642,14 +962,10 @@ export function createStage(canvas: HTMLCanvasElement) {
 
   // the shower that arrives with the stone
   const HAIL = 640;
-  const hailMesh = new THREE.InstancedMesh(stoneGeo, new THREE.MeshStandardMaterial({ color: '#f1f6fb', roughness: 0.4 }), HAIL);
-  // a thin dark edge, so white ice reads against a pale street
-  const hailRim = new THREE.InstancedMesh(stoneGeo, new THREE.MeshBasicMaterial({ color: '#3d4a5c', side: THREE.BackSide }), HAIL);
-  for (const m of [hailMesh, hailRim]) {
-    m.count = 0;
-    m.frustumCulled = false;
-    street.add(m);
-  }
+  const hailMesh = new THREE.InstancedMesh(stoneGeo, new THREE.MeshStandardMaterial({ color: '#eef6fb', emissive: '#3a4e5a', roughness: 0.25 }), HAIL);
+  hailMesh.count = 0;
+  hailMesh.frustumCulled = false;
+  street.add(hailMesh);
   const hail = Array.from({ length: HAIL }, (_, i) => {
     const r = seeded(77 + i);
     let x = 0;
@@ -684,12 +1000,10 @@ export function createStage(canvas: HTMLCanvasElement) {
         x = h.x + Math.cos(h.dir) * hop * b + SLANT * hop * b;
         z = h.z + Math.sin(h.dir) * hop * 0.6 * b;
       }
-      hailMesh.setMatrixAt(n, m4.compose(v3.set(x, y + 0.04, z), q.identity(), s3.setScalar(r)));
-      hailRim.setMatrixAt(n++, m4.compose(v3, q, s3.setScalar(r + 0.009)));
+      hailMesh.setMatrixAt(n++, m4.compose(v3.set(x, y + 0.04, z), q.identity(), s3.setScalar(r)));
     }
-    hailMesh.count = hailRim.count = n;
+    hailMesh.count = n;
     hailMesh.instanceMatrix.needsUpdate = true;
-    hailRim.instanceMatrix.needsUpdate = true;
   }
 
   // rain and smaller hail, which the big stone overtakes on the way down and which keep falling on the street
@@ -701,7 +1015,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   const streakGeo = new THREE.BufferGeometry();
   const streakPos = new Float32Array(STREAKS * 6);
   streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
-  const streakMat = new THREE.LineBasicMaterial({ color: '#7f93aa', transparent: true, opacity: 0, fog: false, depthWrite: false });
+  const streakMat = new THREE.LineBasicMaterial({ color: '#b4c8d2', transparent: true, opacity: 0, fog: false, depthWrite: false });
   const streaks = new THREE.LineSegments(streakGeo, streakMat);
   streaks.frustumCulled = false;
   streaks.renderOrder = 3;
@@ -727,7 +1041,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     }
     streakGeo.attributes.position.needsUpdate = true;
   }
-  const splash = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: '#0f0f0f', transparent: true, opacity: 0, depthWrite: false }));
+  const splash = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: '#e9f4f7', transparent: true, opacity: 0, depthWrite: false }));
   splash.rotation.x = -Math.PI / 2;
   splash.position.y = 0.07;
   street.add(splash);
@@ -738,7 +1052,13 @@ export function createStage(canvas: HTMLCanvasElement) {
   let pitch = 0;
   let clock = 0;
   let first = true;
+  let shift = 0;
   const want = new THREE.Vector3();
+  // lightning: now and then a flash somewhere in the core
+  const flashAt = cloudMat.uniforms.uFlashAt.value as THREE.Vector3;
+  let flashT = -1;
+  let nextFlash = 3;
+  const flashRnd = seeded(5);
   const stormDist = () => 36 * Math.max(1, 1.55 / (width / height));
 
   function frame(f: Frame) {
@@ -751,9 +1071,15 @@ export function createStage(canvas: HTMLCanvasElement) {
     let dist = stormDist();
     let az = 0;
     let el = STORM_EL;
-    const inRun = f.chapter !== 'intro';
-    if (!inRun) want.copy(STORM_TARGET);
-    else if (s.phase === 'growing') {
+    const inRun = f.chapter !== 'intro' && f.chapter !== 'cost';
+    if (f.chapter === 'intro') want.copy(STORM_TARGET);
+    else if (f.chapter === 'cost') {
+      // pulled back over north-east Calgary, the storm moving off above it
+      want.set(SITE.x - 3, 1.2, SITE.z - 2);
+      dist *= 0.62;
+      az = -0.35;
+      el = 0.42;
+    } else if (s.phase === 'growing') {
       want.set(s.x, s.y, s.z).lerp(STORM_TARGET, 0.72);
       dist *= 0.92;
     } else {
@@ -766,7 +1092,8 @@ export function createStage(canvas: HTMLCanvasElement) {
       az = 0.42 * (1 - k);
       el = STORM_EL + (0.7 - STORM_EL) * (1 - k) + 0.2 * Math.sin(Math.PI * Math.min(1, s.y / 3)) * (1 - k * 0.6);
     }
-    const ease = first || f.still ? 1 : 1 - Math.exp(-f.dt * (s.phase === 'falling' ? 5 : 2.2));
+    const ease = first || f.still ? 1 : 1 - Math.exp(-f.dt * (f.chapter === 'cost' ? 1.1 : s.phase === 'falling' ? 5 : 2.2));
+    shift += (f.shift - shift) * (first || f.still ? 1 : 1 - Math.exp(-f.dt * 2.4));
     first = false;
     cam.target.lerp(want, ease);
     cam.logDist += (Math.log(dist) - cam.logDist) * ease;
@@ -780,7 +1107,10 @@ export function createStage(canvas: HTMLCanvasElement) {
     camera.lookAt(cam.target);
     camera.near = d * 0.03;
     camera.far = d * 4 + 70;
+    camera.setViewOffset(width, height, -shift, 0, width, height);
     camera.updateProjectionMatrix();
+    sky.position.copy(camera.position);
+    sky.scale.setScalar(camera.far * 0.9);
     camera.updateMatrixWorld();
     const fog = scene.fog as THREE.Fog;
     fog.near = d * 0.75;
@@ -790,12 +1120,38 @@ export function createStage(canvas: HTMLCanvasElement) {
     cloudMat.uniforms.uScale.value = pxPerKmAt1 * dpr;
     cloudMat.uniforms.uFade.value = 0.35 + 0.65 * close;
     glintMat.uniforms.uSize.value = 3.4 * dpr;
+    roofMat.uniforms.uPx.value = pxPerKmAt1 * dpr;
     glintMat.uniforms.uFade.value = close;
-    if (streams) streams.visible = close > 0.02;
+    // the airflow belongs to the storm: it goes as the view closes in on the ground
+    lineMat.opacity = Math.min(1, Math.max(0, (close - 0.3) / 0.35));
+    if (streams) streams.visible = lineMat.opacity > 0.01;
+    levelMat.opacity = 0.4 * close * (f.chapter === 'intro' ? 0.5 : 1);
+    levelLines.visible = levelMat.opacity > 0.01;
+
+    // lightning
+    let flash = 0;
+    if (!f.still && close > 0.3) {
+      nextFlash -= f.dt;
+      if (nextFlash < 0) {
+        flashT = 0;
+        nextFlash = 4 + flashRnd() * 9;
+        const y = 3.5 + flashRnd() * 6.5;
+        flashAt.set(coreX(y) + (flashRnd() - 0.3) * 4, y, (flashRnd() - 0.5) * 3);
+      }
+      if (flashT >= 0) {
+        flashT += f.dt;
+        // a stroke and its return, flickering
+        flash = Math.max(0, 1 - flashT / 0.09) + 0.75 * Math.max(0, 1 - Math.abs(flashT - 0.2) / 0.07) + 0.4 * Math.max(0, 1 - Math.abs(flashT - 0.34) / 0.1);
+        if (flashT > 0.6) flashT = -1;
+      }
+    }
+    cloudMat.uniforms.uFlash.value = flash * close;
+    skyMat.uniforms.uFlash.value = flash * close;
 
     // the stone: drawn far larger than life in the storm, at its true size on the street
     const showStone = inRun;
     stoneObj.visible = showStone;
+    halo.visible = showStone && close > 0.05;
     if (showStone) {
       const trueR = (s.d / 2) * M * M;
       const toCam = v3.set(s.x, s.y, s.z).distanceTo(camera.position);
@@ -807,10 +1163,13 @@ export function createStage(canvas: HTMLCanvasElement) {
       stoneObj.scale.setScalar(r);
       stoneObj.rotation.set(s.t * 0.011, s.t * 0.017, 0);
       stoneRim.scale.setScalar(1 + Math.max(1.2, markerPx * 0.11) / markerPx);
+      halo.position.copy(stoneObj.position);
+      halo.scale.setScalar(((markerPx * 4.5 + 22) * toCam) / pxPerKmAt1);
+      halo.material.opacity = 0.85 * close;
       if (s.phase !== 'landed') trailTo(s);
     }
-    trail.visible = showStone && close > 0.02;
-    trailMat.opacity = 1;
+    trailMat.opacity = Math.min(1, Math.max(0, (close - 0.15) / 0.45));
+    trail.visible = showStone && trailMat.opacity > 0.01;
 
     // what the shower does, by size
     const t = s.phase === 'landed' ? f.impactT : 0;
@@ -847,7 +1206,6 @@ export function createStage(canvas: HTMLCanvasElement) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       lineMat.resolution.set(w, h);
-      if (cityDots) (cityDots.material as THREE.PointsMaterial).size = 1.25 * ratio;
       trailMat.resolution.set(w, h);
     },
     frame,

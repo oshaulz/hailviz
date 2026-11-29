@@ -1,34 +1,29 @@
 :root {
-  --bg: #ffffff;
-  --ink: #0f0f0f;
-  --text: #2c2a29;
-  --mute: #6b6866;
-  --faint: #a3a09d;
-  --tile: #f3f2f1;
-  --chip: #eae8e6;
-  --chip-hover: #dedbd8;
-  --line: #e4e1de;
-  --accent: #2a62cc;
-  --accent-dark: #123578;
-  --red: #d0213c;
-  --gold: #f5b50f;
-  --teal: #169c8f;
+  /* the storm at dusk: slate-green shadow, ice, and the low sun under the anvil */
+  --bg: #0b1418;
+  --ink: #edf5f7; /* ice */
+  --text: #c9d5d8;
+  --mute: #8b9b9f;
+  --faint: #5b6a6e;
+  --glass: rgba(12, 22, 26, 0.66);
+  --glass-strong: rgba(10, 19, 23, 0.82);
+  --edge: rgba(214, 236, 244, 0.13);
+  --chip: rgba(214, 236, 244, 0.09);
+  --chip-hover: rgba(214, 236, 244, 0.16);
+  --line: rgba(214, 236, 244, 0.11);
+  --sun: #f0a85a;
+  --heat: #ec6a35;
+  --cold: #6fb6ec;
+  --accent: #f0a85a;
+  --red: #ff7a4d;
   --f-display: 'Hedvig Letters Serif', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --f-ui: 'Radio Canada', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
   --nav-h: 56px;
-  --bar-h: 52px;
-  --gap: 8px;
   --gutter: clamp(18px, 4vw, 56px);
-  /* One side margin for every block on the page (header, hero, filter bar, tiles, sections, footer):
-     the gutter, or more once the window is wider than the page column. */
-  --page-w: 1440px;
-  --inset: max(var(--gutter), calc((100% - var(--page-w)) / 2));
-  --r-tile: 16px;
-  --r-screen: 10px;
-  --shadow-screen: 0 1px 1px rgba(0, 0, 0, 0.04), 0 4px 6px rgba(0, 0, 0, 0.05), 0 28px 44px -26px rgba(0, 0, 0, 0.42);
-  color-scheme: light;
+  --r-tile: 18px;
+  color-scheme: dark;
 }
 
 *,
@@ -64,8 +59,8 @@ body {
 }
 
 ::selection {
-  background: var(--ink);
-  color: #fff;
+  background: var(--sun);
+  color: #1a1206;
 }
 
 a {
@@ -103,7 +98,7 @@ h3 {
 
 /* --- Shared pieces ------------------------------------------------------------------------------ */
 
-/* pill buttons and links */
+/* pill buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -119,8 +114,6 @@ h3 {
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  /* colours change at once: a button that flips between light and dark (Read more, Close) would
-     otherwise pass through a moment where its label matches its fill */
   transition: transform 0.15s var(--ease-out);
 }
 .btn:hover {
@@ -129,16 +122,17 @@ h3 {
 .btn:active {
   transform: scale(0.97);
 }
-.btn.dark {
+/* the one thing to press next: ice on the dark storm */
+.btn.primary {
   background: var(--ink);
-  color: #fff;
+  color: #0b1418;
 }
-.btn.dark:hover {
-  background: #33312f;
+.btn.primary:hover {
+  background: #ffffff;
 }
 .btn.big {
-  height: 44px;
-  padding: 0 20px;
+  height: 46px;
+  padding: 0 22px;
   font-size: 16px;
 }
 .btn svg {
@@ -152,7 +146,7 @@ h3 {
   stroke-linejoin: round;
 }
 
-/* a small status pill, as on a tile's corner */
+/* a small status pill */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -163,79 +157,9 @@ h3 {
   background: var(--chip);
   color: var(--mute);
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-/* a tool or language */
-.tag {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 13px;
   font-weight: 550;
   line-height: 1;
   white-space: nowrap;
-}
-
-/* a small label laid over a screen */
-.note {
-  position: absolute;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  max-width: calc(100% - 24px);
-  margin: 0;
-  padding: 0 11px;
-  background: rgba(255, 255, 255, 0.94);
-  border-radius: 999px;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.05),
-    0 1px 3px rgba(0, 0, 0, 0.12);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--mute);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.note b {
-  font-weight: 600;
-  color: var(--ink);
-}
-.note.tl {
-  top: 12px;
-  left: 12px;
-}
-.note.tr {
-  top: 12px;
-  right: 12px;
-}
-.note.bl {
-  bottom: 12px;
-  left: 12px;
-}
-.note.br {
-  bottom: 12px;
-  right: 12px;
-}
-.note .ramp {
-  width: 64px;
-  height: 6px;
-  border-radius: 3px;
-}
-@media (max-width: 560px) {
-  .note.tl span,
-  .note.tr span {
-    display: none;
-  }
 }
 
 .sr-only {

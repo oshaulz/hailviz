@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The stone cut in half: one band per layer of ice, drawn to scale. Clear bands are wet growth,
-  // white bubbly bands are dry growth.
+  // The stone cut in half, as a thin section held up to the light: one band per layer of ice, drawn to
+  // scale. Clear bands (wet growth) are glassy and let the dark through; white bands (dry growth) are
+  // milky with trapped air.
   import { CALGARY, type Ring } from '../lib/physics';
 
   let { rings, d }: { rings: Ring[]; d: number } = $props();
@@ -30,23 +31,38 @@
 <svg viewBox="{-half} {-half} {half * 2} {half * 2}" role="img" aria-label="Cross-section of the hailstone, {d.toFixed(0)} mm across, {rings.length} layers">
   <defs>
     <pattern id="bubbles" width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
-      <circle cx="0.7" cy="0.8" r="0.26" fill="#c3d3e3" />
-      <circle cx="2" cy="2.05" r="0.18" fill="#c3d3e3" />
+      <circle cx="0.7" cy="0.8" r="0.34" fill="#ffffff" opacity="0.9" />
+      <circle cx="2" cy="2.05" r="0.22" fill="#ffffff" opacity="0.7" />
+      <circle cx="1.9" cy="0.4" r="0.12" fill="#ffffff" opacity="0.6" />
     </pattern>
+    <radialGradient id="glass" cx="0.38" cy="0.32" r="0.8">
+      <stop offset="0" stop-color="#5d8aa6" />
+      <stop offset="1" stop-color="#1d3443" />
+    </radialGradient>
+    <radialGradient id="milk" cx="0.38" cy="0.32" r="0.8">
+      <stop offset="0" stop-color="#e6f1f6" />
+      <stop offset="1" stop-color="#a9c1cf" />
+    </radialGradient>
+    <radialGradient id="light" r="0.5">
+      <stop offset="0" stop-color="#f0a85a" stop-opacity="0.16" />
+      <stop offset="1" stop-color="#f0a85a" stop-opacity="0" />
+    </radialGradient>
   </defs>
+
+  <circle r={half} fill="url(#light)" />
 
   <circle r={CALGARY.maxHailMm / 2} class="ref" stroke-width={px * 0.7} stroke-dasharray="{px * 2} {px * 2}" />
   <text y={-half + px * 9} font-size={px * 10} text-anchor="middle" class="reftext">Calgary's largest, {CALGARY.maxHailMm} mm</text>
 
   {#each bands as b, i (bands.length - i)}
-    <path d={b.path} fill={b.clear ? '#a8c8ea' : '#f7fafd'} />
-    {#if !b.clear}<path d={b.path} fill="url(#bubbles)" />{/if}
-    <path d={b.path} fill="none" stroke={i === 0 ? '#0f0f0f' : 'rgba(18, 53, 120, 0.3)'} stroke-width={i === 0 ? px * 1.3 : px * 0.5} />
+    <path d={b.path} fill={b.clear ? 'url(#glass)' : 'url(#milk)'} />
+    {#if !b.clear}<path d={b.path} fill="url(#bubbles)" opacity="0.55" />{/if}
+    <path d={b.path} fill="none" stroke={i === 0 ? '#edf5f7' : 'rgba(237, 245, 247, 0.28)'} stroke-width={i === 0 ? px * 0.9 : px * 0.45} />
   {/each}
 
   <!-- 10 mm -->
   <g transform="translate({-half + px * 6} {half - px * 7})">
-    <path d="M0 {-px * 1.6}V0H10V{-px * 1.6}" fill="none" stroke="#6b6866" stroke-width={px * 0.8} />
+    <path d="M0 {-px * 1.6}V0H10V{-px * 1.6}" fill="none" stroke="#8b9b9f" stroke-width={px * 0.8} />
     <text x="5" y={-px * 2.6} font-size={px * 10} text-anchor="middle" class="reftext">10 mm</text>
   </g>
 </svg>
