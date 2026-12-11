@@ -18,7 +18,7 @@ export const SOURCES = {
 
 // --- The storm, as reported -------------------------------------------------------------------------
 export const CALGARY = {
-  date: '5 August 2024',
+  date: 'August 5, 2024',
   maxHailMm: 52, // [observed] largest stone found along the track (ecss87)
   capeJkg: 1200, // [observed] surface-based CAPE, ERA5 (ecss87)
   shearMs: 20, // [observed] 0-6 km bulk shear, ERA5 (ecss87)
@@ -99,7 +99,7 @@ export const SEVERE_MM = 20; // Environment Canada calls a storm severe at nicke
 export const DAMAGE: { mm: number; key: 'crops' | 'cars' | 'roofs' | 'glass'; what: string }[] = [
   { mm: 6, key: 'crops', what: 'Crops and gardens shredded' },
   { mm: 25, key: 'cars', what: 'Car panels dented, siding cracked' },
-  { mm: 32, key: 'roofs', what: 'Shingles bruised and punctured' },
+  { mm: 32, key: 'roofs', what: 'Roof shingles bruised or punctured' },
   { mm: 45, key: 'glass', what: 'Windshields and skylights broken' },
 ];
 

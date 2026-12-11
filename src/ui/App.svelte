@@ -246,7 +246,7 @@
 <main class="stage" class:ready class:grabbing bind:this={wrap} data-scene={scene} data-chapter={chapter}>
   <canvas
     bind:this={canvas}
-    aria-label="A thunderstorm drawn as streamlines of rising and sinking air over a city, with one hailstone and the path it has taken through the cloud."
+    aria-label="3D visualization of a thunderstorm over Calgary showing rising and sinking airflow streamlines and the path of a single hailstone."
   ></canvas>
 
   <!-- labels in the scene -->
@@ -271,65 +271,67 @@
         {#if scene === 'intro'}
           <h1>The life of a hailstone</h1>
           <p>
-            On the evening of {CALGARY.date}, a supercell crossed Calgary and left a trail of damage {CALGARY.swathKm[0]} km long. This is one stone from a storm
-            like it: carried up and down through the cloud, growing a layer at a time, until the wind could no longer hold it.
+            On the evening of {CALGARY.date}, a supercell crossed Calgary and left a {CALGARY.swathKm[0]} km path of hail damage. Follow a single hailstone
+            through a storm like it, looping through the updraft and adding layers of ice until it gets too heavy to stay aloft.
           </p>
           <div class="cta">
             <button class="btn primary big" onclick={begin}>
-              Begin
+              Start
               <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5.5 3l4 4-4 4" /></svg>
             </button>
           </div>
         {:else if scene === 'growing'}
           <p class="step"><i>1</i>Growth</p>
-          <h2>Held up by the wind</h2>
+          <h2>Lifted by the updraft</h2>
           <p>
-            Air rises through this storm at up to {wPeak} m/s. It carries the stone through cloud water that is still liquid well below 0 °C and freezes on
-            contact. Every trip adds a layer: clear ice where it is milder, white ice where it is colder.
+            Rising air reaches {wPeak} m/s inside the storm, carrying the hailstone through supercooled water droplets that freeze on contact. Each loop
+            through the cloud adds a new layer of ice, forming clear bands at warmer levels and cloudy white ones higher up.
           </p>
         {:else if scene === 'falling'}
           <p class="step"><i>2</i>Release</p>
           {#if neverRose}
-            <h2>Never lifted</h2>
-            <p>This updraft is too weak to hold even the speck the stone began as. It falls out as soft, small ice and will melt on the way down.</p>
-          {:else}
-            <h2>Too heavy to hold</h2>
+            <h2>Too weak to lift</h2>
             <p>
-              At {hud.releasedD.toFixed(0)} mm the stone's terminal velocity passed the strongest air the storm has. Nothing can lift it now. It falls, still
-              growing until it leaves the cloud.
+              At this speed, the updraft can't keep even the starting ice pellet suspended. It drops out right away as small, soft ice and mostly melts
+              before reaching the ground.
+            </p>
+          {:else}
+            <h2>Too heavy for the updraft</h2>
+            <p>
+              At {hud.releasedD.toFixed(0)} mm across, the hailstone falls faster than the storm's strongest updraft can push it back up. It drops out of
+              the core, picking up a bit more ice until it clears the base of the cloud.
             </p>
           {/if}
         {:else if scene === 'descent'}
           <p class="step"><i>2</i>Release</p>
-          <h2>Out of the cloud</h2>
+          <h2>Below the cloud</h2>
           <p>
-            Weight and drag settle into balance and the stone comes down at its terminal velocity, passing the rain and smaller hail that left the storm
-            before it. Below is north-east Calgary as the city surveyed it: every building at its real footprint and height.
+            With gravity and air resistance balanced, the stone drops at terminal velocity past the rain and smaller hail. Below is northeast Calgary,
+            built from the city's actual building footprints and heights.
           </p>
           <p class="speed"><b>{(-hud.vy * 3.6).toFixed(0)}</b><span>km/h</span><em>{(hud.y * 1000).toFixed(0)} m to go</em></p>
         {:else if scene === 'impact' || scene === 'landed'}
           <p class="step"><i>3</i>Impact</p>
-          <h2>{(vGround * 3.6).toFixed(0)} km/h at the ground</h2>
+          <h2>{(vGround * 3.6).toFixed(0)} km/h on impact</h2>
           <p>
-            A {hud.d.toFixed(0)} mm stone, the size of a {sizeClass(hud.d)}, lands with {impactEnergy(hud.d) < 10
-              ? impactEnergy(hud.d).toFixed(1)
-              : impactEnergy(hud.d).toFixed(0)} joules. Its size decides what it breaks.
+            At {hud.d.toFixed(0)} mm{sizeClass(hud.d) === 'graupel' ? ' (graupel)' : `, about the size of a ${sizeClass(hud.d)},`} the stone strikes the
+            ground with {impactEnergy(hud.d) < 10 ? impactEnergy(hud.d).toFixed(1) : impactEnergy(hud.d).toFixed(0)} joules of kinetic energy.
           </p>
           <ul class="damage">
             {#each DAMAGE as dmg (dmg.key)}
               <li class:on={hud.d >= dmg.mm}>
                 <i></i>
                 <span>{dmg.what}</span>
-                <em>from about {dmg.mm} mm</em>
+                <em>~{dmg.mm} mm+</em>
               </li>
             {/each}
           </ul>
           <div class="cta">
             <button class="btn primary big" onclick={next}>
-              The cost
+              See the cost
               <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5.5 3l4 4-4 4" /></svg>
             </button>
-            <button class="btn big" onclick={begin}>Run it again</button>
+            <button class="btn big" onclick={begin}>Replay</button>
           </div>
         {/if}
       </div>
@@ -342,22 +344,26 @@
       <div class="cut"><CrossSection rings={hud.rings} d={hud.d} /></div>
       <p class="size"><b>{hud.d.toFixed(0)} mm</b><span>{sizeClass(hud.d)}</span></p>
       <dl>
-        <div><dt>Layers of ice</dt><dd>{hud.rings.length}</dd></div>
-        <div><dt>Height above ground</dt><dd>{hud.y.toFixed(1)} km</dd></div>
-        <div><dt>Moving</dt><dd>{hud.phase === 'landed' ? 'at rest' : `${hud.vy >= 0 ? '↑' : '↓'} ${Math.abs(hud.vy).toFixed(0)} m/s`}</dd></div>
+        <div><dt>Ice layers</dt><dd>{hud.rings.length}</dd></div>
+        <div><dt>Altitude</dt><dd>{hud.y.toFixed(1)} km</dd></div>
+        <div><dt>Vertical speed</dt><dd>{hud.phase === 'landed' ? '0 m/s' : `${hud.vy >= 0 ? '↑' : '↓'} ${Math.abs(hud.vy).toFixed(0)} m/s`}</dd></div>
         <div><dt>Air temperature</dt><dd>{tempC(hud.y) < 0 ? '−' : ''}{Math.abs(tempC(hud.y)).toFixed(0)} °C</dd></div>
-        <div><dt>Time in the storm</dt><dd>{fmtTime(hud.t)}</dd></div>
+        <div><dt>Time aloft</dt><dd>{fmtTime(hud.t)}</dd></div>
       </dl>
       <div class="balance" class:over={vtPeak > wPeak}>
         <div class="bar">
-          <p><span>Strongest updraft, {PEAK_LEVEL} km up</span><b>{wPeak} m/s</b></p>
+          <p><span>Peak updraft ({PEAK_LEVEL} km)</span><b>{wPeak} m/s</b></p>
           <div class="track"><i class="lift" style="width:{(wPeak / 60) * 100}%"></i></div>
         </div>
         <div class="bar">
-          <p><span>Stone's terminal velocity there</span><b>{vtPeak.toFixed(0)} m/s</b></p>
+          <p><span>Fall speed at {PEAK_LEVEL} km</span><b>{vtPeak.toFixed(0)} m/s</b></p>
           <div class="track"><i class="weight" style="width:{Math.min(100, (vtPeak / 60) * 100)}%"></i></div>
         </div>
-        <p class="rule">{vtPeak > wPeak ? 'The stone now falls faster than any air can rise.' : 'It falls once the lower bar passes the upper.'}</p>
+        <p class="rule">
+          {vtPeak > wPeak
+            ? 'Fall speed exceeds the peak updraft, so the stone drops out.'
+            : 'The stone stays aloft until fall speed passes the peak updraft.'}
+        </p>
       </div>
     </aside>
   {/if}
@@ -368,27 +374,28 @@
       <div class="sheet">
         <p class="step"><i>4</i>The cost</p>
         <h2><span class="figure">C${(CALGARY.insuredLossCad / 1e9).toFixed(2)} billion</span></h2>
-        <p class="lede">in insured losses from one evening of hail over Calgary: the costliest hailstorm in Canadian history.</p>
+        <p class="lede">in insured losses from one evening of hail over Calgary, making it the costliest hailstorm in Canadian history.</p>
         <div class="stats">
-          <div><b>{CALGARY.maxHailMm} mm</b><span>the largest stone found, the size of a hen egg</span></div>
-          <div><b>{CALGARY.swathKm[0]} × {CALGARY.swathKm[1]} km</b><span>the swath of damage on the ground</span></div>
-          <div><b>{(CALGARY.buildings / 1000).toFixed(0)},000</b><span>buildings damaged, by a first survey</span></div>
-          <div><b>{(CALGARY.claims / 1000).toFixed(0)},000+</b><span>insurance claims within a month</span></div>
+          <div><b>{CALGARY.maxHailMm} mm</b><span>largest stone measured, about hen-egg size</span></div>
+          <div><b>{CALGARY.swathKm[0]} × {CALGARY.swathKm[1]} km</b><span>damage swath across the Calgary area</span></div>
+          <div><b>{(CALGARY.buildings / 1000).toFixed(0)},000</b><span>buildings damaged in initial surveys</span></div>
+          <div><b>{(CALGARY.claims / 1000).toFixed(0)},000+</b><span>insurance claims filed in the first month</span></div>
         </div>
         <p class="world">
-          Around the world, severe storms cause roughly <b>US$50 to 60 billion</b> in insured losses each year. Hail drives <b>50 to 80%</b> of it.
+          Worldwide, severe storms cause roughly <b>US$50 to 60 billion</b> in insured losses every year, and hail accounts for <b>50 to 80%</b> of that
+          total.
         </p>
         <div class="cta">
-          <button class="btn primary big" onclick={begin}>Run it again</button>
-          <button class="btn big" onclick={() => setUpdraft(W_CALGARY)} hidden={wPeak === W_CALGARY}>Back to Calgary's storm</button>
+          <button class="btn primary big" onclick={begin}>Replay</button>
+          <button class="btn big" onclick={() => setUpdraft(W_CALGARY)} hidden={wPeak === W_CALGARY}>Reset to Calgary's storm</button>
         </div>
         <p class="sources">
-          Storm figures: <a href={SOURCES.nhp} target="_blank" rel="noreferrer">Northern Hail Project</a>,
+          Data from the <a href={SOURCES.nhp} target="_blank" rel="noreferrer">Northern Hail Project</a>,
           <a href={SOURCES.ecss87} target="_blank" rel="noreferrer">Hamilton, Brimelow and Eng (ECSS 2025)</a>,
-          <a href={SOURCES.ecss242} target="_blank" rel="noreferrer">Eng et al. (ECSS 2025)</a>,
-          <a href={SOURCES.twn} target="_blank" rel="noreferrer">The Weather Network</a>. Buildings, streets and rivers:
-          <a href={SOURCES.city} target="_blank" rel="noreferrer">City of Calgary Open Data</a>{place ? `; the stone lands on ${streetName(place)}` : ''}. The storm's shape and the {W_CALGARY} m/s updraft are modelled: gravity,
-          drag, ice and air density are real, and the updraft is the one that grows a {CALGARY.maxHailMm} mm stone.
+          <a href={SOURCES.ecss242} target="_blank" rel="noreferrer">Eng et al. (ECSS 2025)</a>, and
+          <a href={SOURCES.twn} target="_blank" rel="noreferrer">The Weather Network</a>. Building footprints, roads, and rivers are from
+          <a href={SOURCES.city} target="_blank" rel="noreferrer">City of Calgary Open Data</a>{place ? ` (landing near ${streetName(place)})` : ''}.
+          Physical constants are real, while the storm geometry and {W_CALGARY} m/s peak updraft are modelled to produce a {CALGARY.maxHailMm} mm stone.
         </p>
       </div>
     </section>
@@ -401,7 +408,7 @@
     </div>
     <div class="controls">
       {#if chapter === 'intro'}
-        <button class="btn" onclick={begin}>Begin</button>
+        <button class="btn" onclick={begin}>Start</button>
       {:else if chapter === 'run'}
         <button class="btn" onclick={() => (playing = !playing)} aria-pressed={!playing}>{playing ? 'Pause' : 'Play'}</button>
         <button class="btn" onclick={begin}>Restart</button>
@@ -425,7 +432,7 @@
           <i class="tick ceil" style="left:{((W_CEILING - W_MIN) / (W_MAX - W_MIN)) * 100}%" title="Ceiling for Calgary's CAPE"></i>
         </span>
         <b>{wPeak} m/s</b>
-        <em>modelled · holds a stone to {held < 10 ? held.toFixed(1) : held.toFixed(0)} mm</em>
+        <em>modelled · supports up to {held < 10 ? held.toFixed(1) : held.toFixed(0)} mm</em>
       </label>
     </div>
     <div class="hint" aria-hidden="true">space · pause &nbsp; → · next &nbsp; R · restart</div>

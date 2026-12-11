@@ -52,7 +52,7 @@
   <circle r={half} fill="url(#light)" />
 
   <circle r={CALGARY.maxHailMm / 2} class="ref" stroke-width={px * 0.7} stroke-dasharray="{px * 2} {px * 2}" />
-  <text y={-half + px * 9} font-size={px * 10} text-anchor="middle" class="reftext">Calgary's largest, {CALGARY.maxHailMm} mm</text>
+  <text y={-half + px * 9} font-size={px * 10} text-anchor="middle" class="reftext">Calgary max ({CALGARY.maxHailMm} mm)</text>
 
   {#each bands as b, i (bands.length - i)}
     <path d={b.path} fill={b.clear ? 'url(#glass)' : 'url(#milk)'} />
